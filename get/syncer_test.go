@@ -3,6 +3,7 @@ package get
 import (
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -272,5 +273,49 @@ func TestStoreDebRepo(t *testing.T) {
 	err = syncer.StoreRepo()
 	if err != nil {
 		t.Error(err)
+	}
+}
+
+func TestStoreRepoRetriesHTTP2StreamReset(t *testing.T) {
+	// Reset the first two streams (repomd.xml, then the Release fallback), then serve testdata
+	served := http.StripPrefix("/", http.FileServer(http.Dir("testdata")))
+	var mutex sync.Mutex
+	resets := 0
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mutex.Lock()
+		if resets < 2 {
+			resets++
+			mutex.Unlock()
+			panic(http.ErrAbortHandler) // sends RST_STREAM with INTERNAL_ERROR
+		}
+		mutex.Unlock()
+		served.ServeHTTP(w, r)
+	}))
+	server.EnableHTTP2 = true
+	server.StartTLS()
+	defer server.Close()
+
+	previous := http.DefaultTransport
+	http.DefaultTransport = server.Client().Transport
+	defer func() { http.DefaultTransport = previous }()
+
+	directory := filepath.Join(os.TempDir(), "syncer_test_h2_reset")
+	err := os.RemoveAll(directory)
+	if err != nil {
+		t.Error(err)
+	}
+
+	url, err := url.Parse(server.URL + "/repo")
+	if err != nil {
+		t.Error(err)
+	}
+	syncer := NewSyncer(*url, map[string]bool{"x86_64": true}, NewFileStorage(directory), false, false)
+
+	err = syncer.StoreRepo()
+	if err != nil {
+		t.Error(err)
+	}
+	if resets != 2 {
+		t.Errorf("expected 2 reset streams, got %d", resets)
 	}
 }
