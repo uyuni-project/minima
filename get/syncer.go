@@ -156,6 +156,11 @@ func (r *Syncer) StoreRepo() (err error) {
 			continue
 		}
 
+		if isHTTP2StreamError(err) {
+			log.Printf("HTTP/2 stream reset: %v. Retrying ...\n", err)
+			continue
+		}
+
 		if uerr, ok := errors.AsType[*UnexpectedStatusCodeError](err); ok {
 			sc := uerr.StatusCode
 			if sc == 401 || sc == 403 || sc == 404 || sc == 410 || sc == 502 || sc == 503 || sc == 504 {
@@ -181,6 +186,11 @@ func (r *Syncer) StoreRepo() (err error) {
 
 	log.Println("Too many temporary errors, aborting...")
 	return err
+}
+
+// isHTTP2StreamError reports whether err is an HTTP/2 stream reset. net/http does not export that type, so match on its message
+func isHTTP2StreamError(err error) bool {
+	return strings.Contains(err.Error(), "stream error: stream ID ")
 }
 
 // StoreRepo stores an HTTP repo in a Storage
