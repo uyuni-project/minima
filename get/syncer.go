@@ -304,6 +304,9 @@ func (r *Syncer) processMetadata(checksumMap map[string]XMLChecksum) (packagesTo
 
 			if entry.Type == repoType.PackagesType {
 				packagesToDownload, packagesToRecycle, err = r.processPrimary(metadataLocation, checksumMap, repoType)
+				if err != nil {
+					return
+				}
 			}
 		}
 		return

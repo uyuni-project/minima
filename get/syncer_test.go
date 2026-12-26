@@ -1,6 +1,8 @@
 package get
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -317,5 +319,42 @@ func TestStoreRepoRetriesHTTP2StreamReset(t *testing.T) {
 	}
 	if resets != 2 {
 		t.Errorf("expected 2 reset streams, got %d", resets)
+	}
+}
+
+func TestStoreRepoReportsUnreadablePackageList(t *testing.T) {
+	// xz is not supported, so the package list can't be read. filelists comes after it, as in real repos
+	entry := `<data type="%s"><checksum type="sha256">%x</checksum><location href="%s"/></data>`
+	repomd := "<repomd>" +
+		fmt.Sprintf(entry, "primary", sha256.Sum256([]byte("primary")), "repodata/primary.xml.xz") +
+		fmt.Sprintf(entry, "filelists", sha256.Sum256([]byte("filelists")), "repodata/filelists.xml.gz") +
+		"</repomd>"
+	files := map[string]string{
+		"/repo/repodata/repomd.xml":       repomd,
+		"/repo/repodata/primary.xml.xz":   "primary",
+		"/repo/repodata/filelists.xml.gz": "filelists",
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		content, found := files[r.URL.Path]
+		if !found {
+			http.NotFound(w, r)
+			return
+		}
+		fmt.Fprint(w, content)
+	}))
+	defer server.Close()
+
+	url, err := url.Parse(server.URL + "/repo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	directory := filepath.Join(t.TempDir(), "repo")
+	syncer := NewSyncer(*url, map[string]bool{}, NewFileStorage(directory), false, false)
+
+	if err = syncer.StoreRepo(); err == nil {
+		t.Error("expected an error, the package list can't be read")
+	}
+	if _, err = os.Stat(directory); !os.IsNotExist(err) {
+		t.Error("expected nothing to be committed, got", err)
 	}
 }
