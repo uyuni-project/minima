@@ -3,7 +3,9 @@ package util
 import (
 	"bytes"
 	"github.com/stretchr/testify/assert"
+	"strings"
 	"testing"
+	"testing/iotest"
 )
 
 func TestProcessPropertiesFile(t *testing.T) {
@@ -41,4 +43,18 @@ bad line`)
 
 	actual, err = ProcessPropertiesFile(bytes.NewReader(badData))
 	assert.Error(t, err)
+}
+
+func TestProcessPropertiesFileLongLine(t *testing.T) {
+	// longer than the default limit of bufio.Scanner
+	long := strings.Repeat("x", 100*1024)
+
+	actual, err := ProcessPropertiesFile(strings.NewReader("key: " + long + "\n\nkey: value\n"))
+	assert.NoError(t, err)
+	assert.Equal(t, []map[string]string{{"key": long}, {"key": "value"}}, actual)
+}
+
+func TestProcessPropertiesFileReadError(t *testing.T) {
+	_, err := ProcessPropertiesFile(iotest.TimeoutReader(strings.NewReader("key: value\n")))
+	assert.ErrorIs(t, err, iotest.ErrTimeout)
 }

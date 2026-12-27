@@ -7,12 +7,16 @@ import (
 	"strings"
 )
 
+const maxLineLength = 16 * 1024 * 1024
+
 func ProcessPropertiesFile(reader io.Reader) (entries []map[string]string, err error) {
 	entries = make([]map[string]string, 0)
 	currentEntry := make(map[string]string)
 	var key, value string
 
 	scanner := bufio.NewScanner(reader)
+	// a field can be longer than the default limit of 64 KB
+	scanner.Buffer(nil, maxLineLength)
 
 	for scanner.Scan() {
 		line := scanner.Text()
@@ -47,6 +51,9 @@ func ProcessPropertiesFile(reader io.Reader) (entries []map[string]string, err e
 				value = strings.Trim(value+"\n"+strings.Trim(line, " "), "\n")
 			}
 		}
+	}
+	if err = scanner.Err(); err != nil {
+		return
 	}
 	// Ensure we have the last key/value pair and entry
 	if key != "" {
